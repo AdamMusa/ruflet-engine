@@ -402,6 +402,24 @@ void main() {
         expect(find.text('x'), findsOneWidget);
       });
 
+      testWidgets('a negative selected_index with length 0 renders',
+          (tester) async {
+        // -1 means the last tab; with no tabs it resolves to -1, which a
+        // TabController of length 0 rejects, so it must become 0.
+        await _render(
+            tester,
+            design,
+            {
+              '_c': 'Tabs',
+              '_i': 1,
+              'length': 0,
+              'selected_index': -1,
+              'content': _text(2, 'x')
+            },
+            _width);
+        expect(find.text('x'), findsOneWidget);
+      });
+
       testWidgets('an empty data-driven tab set renders', (tester) async {
         // `tabs(length: items.size, ...)` with no items yet. Material draws
         // an empty bar; Cupertino keeps its "must not be empty" messages.
@@ -676,6 +694,8 @@ void main() {
         'signed': '+5',
         'exponent': '1e3',
         'hex': '0x10',
+        'infinity_text': 'Infinity',
+        'minus_infinity_text': '-Infinity',
       });
       expect(c.getInt('whole'), 10);
       expect(c.getInt('drift'), 3);
@@ -691,6 +711,8 @@ void main() {
       expect(c.getInt('signed'), 5);
       expect(c.getInt('exponent'), 1000);
       expect(c.getInt('hex', 5), 5, reason: 'decimal only, as for double');
+      expect(c.getInt('infinity_text', 5), 5);
+      expect(c.getInt('minus_infinity_text', 5), 5);
     });
 
     test('a double prop reads a numeric string', () {
@@ -765,6 +787,10 @@ void main() {
       expect(parseEdgeInsets('10px', EdgeInsets.zero), EdgeInsets.zero);
       // Finite only: an infinite inset or radius has no layout.
       expect(parseEdgeInsets('inf'), isNull);
+      expect(parseEdgeInsets('Infinity'), isNull);
+      expect(parseEdgeInsets('-Infinity', EdgeInsets.zero), EdgeInsets.zero);
+      expect(parseEdgeInsetsDirectional('Infinity'), isNull);
+      expect(parseEdgeInsets('NaN'), isNull);
       expect(parseEdgeInsets('0x10'), isNull);
       expect(parseEdgeInsets([1, 2]), isNull);
       expect(parseEdgeInsetsDirectional('wide'), isNull);
@@ -788,6 +814,10 @@ void main() {
       expect(parseBorderRadius(' 2.5 '), BorderRadius.circular(2.5));
       expect(parseBorderRadius('8px', BorderRadius.zero), BorderRadius.zero);
       expect(parseBorderRadius('inf'), isNull);
+      expect(parseBorderRadius('Infinity'), isNull);
+      expect(parseBorderRadius('-Infinity', BorderRadius.zero),
+          BorderRadius.zero);
+      expect(parseBorderRadius('NaN'), isNull);
       expect(parseBorderRadius('0x10'), isNull);
       expect(parseBorderRadius([1]), isNull);
     });
