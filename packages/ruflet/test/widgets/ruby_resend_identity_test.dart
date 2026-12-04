@@ -713,6 +713,36 @@ void main() {
         expect(identical(next, key), isFalse);
         expect(next!.currentContext, isNotNull);
       });
+
+      testWidgets('gets a new GlobalKey when another control type takes the '
+          'key in the same slot', (tester) async {
+        final m = await mountFocused(tester);
+        final key = m.backend.globalKeys['k1'];
+
+        m.control(1).applyPatch([
+          [0],
+          [
+            0,
+            0,
+            'controls',
+            [
+              {
+                '_c': 'ListView',
+                '_i': 3,
+                'height': 100,
+                'key': {'_type': 'scroll', 'value': 'k1'},
+                'controls': [_text(4, 'row')],
+              }
+            ]
+          ],
+        ], m.backend);
+        await _frames(tester);
+        final next = m.backend.globalKeys['k1'];
+        expect(find.text('row'), findsOneWidget);
+        expect(identical(next, key), isFalse);
+        expect(next!.currentContext, isNotNull);
+        expect(tester.takeException(), isNull);
+      });
     });
   }
 
@@ -767,6 +797,14 @@ void main() {
       expect(first.debugInvokeMethodListenerCount, 0);
       expect(first.isAttached, isFalse);
       expect(second.isAttached, isTrue);
+
+      // The replaced object no longer drives the service.
+      first.applyPatch([
+        [0],
+        [0, 0, 'value', 9],
+      ], backend);
+      expect(service.updates, 0);
+      expect(await invoke(10), 'pong 1');
     });
 
     test('applies the properties a re-sent copy changes, once', () async {
