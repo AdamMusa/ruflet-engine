@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:msgpack_dart/msgpack_dart.dart';
 
 import '../models/ruflet_time.dart';
+import '../utils/time.dart';
 
 class RufletMsgpackDecoder extends ExtDecoder {
   final codec = const Utf8Codec();
@@ -11,8 +12,8 @@ class RufletMsgpackDecoder extends ExtDecoder {
   @override
   dynamic decodeObject(int extType, Uint8List data) {
     if (extType == 1) {
-      var isoDate = codec.decode(data);
-      return DateTime.parse(isoDate);
+      // Ruby's Time#to_s: an offset for a local time, " UTC" for a UTC one.
+      return parseRubyDateTime(codec.decode(data));
     } else if (extType == 2) {
       var parts =
           codec.decode(data).split(":").map((s) => int.parse(s)).toList();

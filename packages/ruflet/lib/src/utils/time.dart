@@ -1,6 +1,21 @@
 import '../models/control.dart';
 import 'numbers.dart';
 
+/// Parses a date or time Ruby sent: a `Ruflet::Protocol.date_time` value
+/// (MessagePack extension 1) or a string prop.
+///
+/// Ruby writes a `Time` with `to_s`: `2024-05-01 10:00:00 -0500` for a local
+/// time, but `2024-05-01 10:00:00 UTC` for a UTC one (CRuby and mruby both).
+/// [DateTime.parse] reads an offset or a `Z`, not ` UTC`, so the suffix is
+/// read as `Z`. ISO-8601 strings and date-only strings parse as before.
+/// Throws a [FormatException] for anything else, as [DateTime.parse] does.
+DateTime parseRubyDateTime(String value) {
+  const utc = ' UTC';
+  return DateTime.parse(value.endsWith(utc)
+      ? '${value.substring(0, value.length - utc.length)}Z'
+      : value);
+}
+
 enum DurationUnit { microseconds, milliseconds, seconds, minutes, hours, days }
 
 /// Parses a dynamic [value] into a [Duration] object.
@@ -66,7 +81,7 @@ extension TimeParsers on Control {
     // Date-only strings stay local calendar dates; offsets/UTC are converted
     // to local time just like the existing timestamp path.
     if (value is DateTime) return value.toLocal();
-    if (value is String) return DateTime.parse(value).toLocal();
+    if (value is String) return parseRubyDateTime(value).toLocal();
     throw FormatException(
         '$propertyName must be a DateTime or ISO date string');
   }
