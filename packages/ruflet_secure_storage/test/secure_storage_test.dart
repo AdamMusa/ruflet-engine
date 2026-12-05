@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ruflet/ruflet.dart';
 import 'package:ruflet_secure_storage/ruflet_secure_storage.dart';
+import 'package:ruflet_secure_storage/src/utils/secure_storage.dart'
+    show appleKeychainOptionsWithoutEffect, keychainOptionsWithoutEffect;
 
 const _channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
 const _events =
@@ -479,6 +481,129 @@ void main() {
       'synchronizable': 'false',
       'shouldReturnPersistentReference': 'false',
       'usesDataProtectionKeychain': 'true',
+    });
+  });
+
+  // ruflet-engine#121: flutter_secure_storage_darwin 0.2.x reads other names
+  // than flutter_secure_storage 10.0.0 sends for some keychain options, and
+  // none for others, so on iOS and macOS they do nothing. The service says
+  // so in the log, once per message, instead of ignoring them silently.
+  group('keychain options without effect on Apple platforms', () {
+    late List<String> logged;
+
+    setUp(() {
+      logged = [];
+      final original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) {
+        if (message != null && message.startsWith('SecureStorage:')) {
+          logged.add(message);
+        }
+      };
+      addTearDown(() => debugPrint = original);
+    });
+
+    test('are listed by name: flags set to true, limits and dates', () {
+      final everything = {
+        'is_invisible': true,
+        'is_negative': 'true',
+        'is_persistent': true,
+        'result_limit': 3,
+        'creation_date': '2024-05-01 10:00:00 UTC',
+        'last_modified_date': '2024-05-01',
+        'uses_data_protection_keychain': false,
+        'account_name': 'vault',
+        'synchronizable': true,
+      };
+      expect(keychainOptionsWithoutEffect(everything, macOS: false), [
+        'is_invisible',
+        'is_negative',
+        'is_persistent',
+        'result_limit',
+        'creation_date',
+        'last_modified_date',
+      ]);
+      expect(keychainOptionsWithoutEffect(everything, macOS: true),
+          [...appleKeychainOptionsWithoutEffect, 'uses_data_protection_keychain']);
+
+      // What the platform does anyway is not reported.
+      expect(
+          keychainOptionsWithoutEffect({
+            'is_invisible': false,
+            'is_negative': null,
+            'is_persistent': false,
+            'uses_data_protection_keychain': true,
+            'account_name': 'vault',
+          }, macOS: true),
+          isEmpty);
+      expect(keychainOptionsWithoutEffect(null, macOS: false), isEmpty);
+    });
+
+    test('on iOS each is logged once, from ios_options and a call\'s "ios"',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final (control, _) = storage({
+        'ios_options': {'is_invisible': true, 'result_limit': 3},
+        'macos_options': {'uses_data_protection_keychain': false},
+      });
+
+      for (var i = 0; i < 2; i++) {
+        await control.invokeMethod('get', {'key': 'k'}, _timeout);
+        await control.invokeMethod(
+            'get',
+            {
+              'key': 'k',
+              'ios': {'is_persistent': true},
+            },
+            _timeout);
+      }
+
+      expect(logged, [
+        'SecureStorage: ios_options is_invisible, result_limit have no effect '
+            'on iOS (flutter_secure_storage_darwin does not read them).',
+        'SecureStorage: ios is_persistent has no effect on iOS '
+            '(flutter_secure_storage_darwin does not read it).',
+      ]);
+      // The options still reach the plugin as before.
+      expect(optionsOf(platformCalls[0])['isInvisible'], 'true');
+      expect(optionsOf(platformCalls[0])['resultLimit'], '3');
+    });
+
+    test('on macOS uses_data_protection_keychain: false is logged too',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final (control, _) = storage({
+        'macos_options': {'uses_data_protection_keychain': false},
+        'ios_options': {'is_invisible': true},
+      });
+
+      await control.invokeMethod('get_all', null, _timeout);
+
+      expect(logged, [
+        'SecureStorage: macos_options uses_data_protection_keychain has no '
+            'effect on macOS (flutter_secure_storage_darwin does not read it).',
+      ]);
+      expect(optionsOf(platformCalls.single)['usesDataProtectionKeychain'],
+          'false');
+    });
+
+    test('nothing is logged on other platforms or for options that work',
+        () async {
+      for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+        debugDefaultTargetPlatformOverride = platform;
+        final (control, _) = storage({
+          'ios_options': {'is_invisible': true, 'result_limit': 3},
+          'macos_options': {'uses_data_protection_keychain': false},
+        });
+        await control.invokeMethod('get_all', null, _timeout);
+      }
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final (control, _) = storage({
+        'ios_options': {'account_name': 'vault', 'is_persistent': false},
+      });
+      await control.invokeMethod('get_all', null, _timeout);
+
+      expect(logged, isEmpty);
     });
   });
 

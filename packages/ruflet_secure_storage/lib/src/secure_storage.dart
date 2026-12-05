@@ -18,6 +18,9 @@ class SecureStorageService extends RufletService {
   IOSOptions iosOptions = IOSOptions.defaultOptions;
   WebOptions webOptions = WebOptions.defaultOptions;
 
+  /// The no-effect warnings already logged, so each is logged once.
+  final Set<String> _warned = {};
+
   FlutterSecureStorage get storage {
     return _storage ??= FlutterSecureStorage(
       lOptions: linuxOptions,
@@ -61,7 +64,32 @@ class SecureStorageService extends RufletService {
     }
   }
 
+  /// Logs, once each, the keychain options Ruby set that have no effect on
+  /// the running Apple platform (see [appleKeychainOptionsWithoutEffect]).
+  void _warnAboutKeychainOptions(dynamic args) {
+    if (kIsWeb) return;
+    final macOS = switch (defaultTargetPlatform) {
+      TargetPlatform.iOS => false,
+      TargetPlatform.macOS => true,
+      _ => null,
+    };
+    if (macOS == null) return;
+    final sources = macOS
+        ? {"macos_options": control.get("macos_options"), "macos": args?["macos"]}
+        : {"ios_options": control.get("ios_options"), "ios": args?["ios"]};
+    for (final MapEntry(key: source, value: options) in sources.entries) {
+      final ignored = keychainOptionsWithoutEffect(options, macOS: macOS);
+      if (ignored.isEmpty) continue;
+      final message = "SecureStorage: $source ${ignored.join(", ")} "
+          "${ignored.length == 1 ? "has" : "have"} no effect on "
+          "${macOS ? "macOS" : "iOS"} (flutter_secure_storage_darwin does not "
+          "read ${ignored.length == 1 ? "it" : "them"}).";
+      if (_warned.add(message)) debugPrint(message);
+    }
+  }
+
   Future<dynamic> _invokeMethod(String name, dynamic args) async {
+    _warnAboutKeychainOptions(args);
     AndroidOptions aOptions = parseAndroidOptions(args?["android"], storage.aOptions)!;
     IOSOptions iOptions = parseIosOptions(args?["ios"], storage.iOptions)!;
     LinuxOptions lOptions = storage.lOptions;
