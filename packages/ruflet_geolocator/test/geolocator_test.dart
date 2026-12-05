@@ -572,8 +572,7 @@ void main() {
       expect(service.backend.events.map((e) => e.name), ['position_change']);
     });
 
-    test('a stream that failed or ended restarts on the next patch',
-        () async {
+    test('a stream that failed or ended restarts on the next patch', () async {
       for (final fail in <void Function(StreamController<Position>)>[
         (stream) =>
             stream.addError(const PermissionDeniedException('not granted')),
@@ -604,8 +603,7 @@ void main() {
       }
     });
 
-    test('subscribing again after unsubscribing starts a new stream',
-        () async {
+    test('subscribing again after unsubscribing starts a new stream', () async {
       final service = geolocator(props: {
         'on_position_change': true,
         'configuration': {'accuracy': 'high'},
@@ -625,8 +623,8 @@ void main() {
     });
 
     test('a retry that fails the same way sends no second on_error', () async {
-      final service = geolocator(
-          props: {'on_position_change': true, 'on_error': true});
+      final service =
+          geolocator(props: {'on_position_change': true, 'on_error': true});
       platform.streams.last
           .addError(const PermissionDeniedException('not granted'));
       await pumpEventQueue();
@@ -639,8 +637,7 @@ void main() {
         await pumpEventQueue();
       }
       expect(platform.streams, hasLength(3));
-      expect([for (final e in service.backend.events) e.data],
-          ['not granted']);
+      expect([for (final e in service.backend.events) e.data], ['not granted']);
 
       // A different failure is news.
       service.patch({'data': 'third'});
@@ -651,10 +648,75 @@ void main() {
           const LocationServiceDisabledException().toString());
     });
 
-    test('an error is sent again once the stream worked in between',
+    test('one running stream sends every error it reports, repeats included',
         () async {
-      final service = geolocator(
-          props: {'on_position_change': true, 'on_error': true});
+      // Android's fused client and the web watch keep one stream alive and
+      // can report the same error on it again; each one reaches Ruby.
+      final service =
+          geolocator(props: {'on_position_change': true, 'on_error': true});
+      platform.streams.last.addError(const LocationServiceDisabledException());
+      await pumpEventQueue();
+      platform.streams.last.addError(const LocationServiceDisabledException());
+      await pumpEventQueue();
+      platform.streams.last
+          .addError(const PermissionDeniedException('not granted'));
+      platform.streams.last.addError(const LocationServiceDisabledException());
+      await pumpEventQueue();
+      expect(platform.streams, hasLength(1));
+      expect([
+        for (final e in service.backend.events) e.data
+      ], [
+        const LocationServiceDisabledException().toString(),
+        const LocationServiceDisabledException().toString(),
+        'not granted',
+        const LocationServiceDisabledException().toString(),
+      ]);
+    });
+
+    test('an on_error handler attached later hears the stream still failing',
+        () async {
+      final service = geolocator(props: {'on_position_change': true});
+      platform.streams.last
+          .addError(const PermissionDeniedException('not granted'));
+      await pumpEventQueue();
+      expect(service.backend.events, isEmpty);
+
+      // Ruby's `geo.on(:error)` on a mounted Geolocator is this plain patch.
+      service.patch({'on_error': true});
+      platform.streams.last
+          .addError(const PermissionDeniedException('not granted'));
+      await pumpEventQueue();
+      expect(platform.streams, hasLength(2));
+      expect([for (final e in service.backend.events) e.data], ['not granted']);
+    });
+
+    test('a patching handler stops once alternating errors were both sent',
+        () async {
+      final service =
+          geolocator(props: {'on_position_change': true, 'on_error': true});
+      const errors = [
+        PermissionDeniedException('not granted'),
+        LocationServiceDisabledException(),
+      ];
+      platform.streams.last.addError(errors[0]);
+      await pumpEventQueue();
+      // The handler patches on every error it hears; each patch restarts
+      // the stream, which fails with the other error than last time.
+      var heard = service.backend.events.length;
+      for (var round = 1; round <= 10; round++) {
+        service.patch({'data': 'round $round'});
+        platform.streams.last.addError(errors[round % 2]);
+        await pumpEventQueue();
+        if (service.backend.events.length == heard) break;
+        heard = service.backend.events.length;
+      }
+      expect(platform.streams, hasLength(3));
+      expect(service.backend.events.map((e) => e.name), ['error', 'error']);
+    });
+
+    test('an error is sent again once the stream worked in between', () async {
+      final service =
+          geolocator(props: {'on_position_change': true, 'on_error': true});
       platform.streams.last
           .addError(const PermissionDeniedException('not granted'));
       await pumpEventQueue();
@@ -880,7 +942,8 @@ void main() {
     });
 
     // testWidgets, for a fake clock to run out the time limit.
-    testWidgets('a stream the time limit ended restarts once, on the next patch',
+    testWidgets(
+        'a stream the time limit ended restarts once, on the next patch',
         (tester) async {
       final service = onDevice({
         'on_position_change': true,

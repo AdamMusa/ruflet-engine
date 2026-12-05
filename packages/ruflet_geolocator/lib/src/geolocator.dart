@@ -23,12 +23,15 @@ class GeolocatorService extends RufletService {
   /// and a restart that fails again is retried on the patch after.
   bool _streamFailed = false;
 
-  /// The stream errors Ruby already heard about since the stream last
-  /// delivered a position, or since its subscription or configuration
-  /// changed. A retry that fails again the same way sends no second
-  /// `on_error`: an `on_error` handler that patches this Geolocator would
-  /// otherwise restart the failing stream, hear the same error and patch
-  /// again, in a loop for as long as the failure lasts.
+  /// The stream errors sent to a Ruby `on_error` handler since the stream
+  /// last delivered a position, or since its subscription or configuration
+  /// changed. A retry (a restart on a plain patch) sends no `on_error` for
+  /// an error an earlier attempt already sent: an `on_error` handler that
+  /// patches this Geolocator would otherwise restart the failing stream,
+  /// hear the same error and patch again, in a loop for as long as the
+  /// failure lasts. Errors within one running stream are all sent, as
+  /// before, and an error nobody handled is not recorded, so a handler
+  /// attached later still hears it on the next retry.
   final Set<String> _reportedErrors = {};
 
   @override
@@ -48,8 +51,8 @@ class GeolocatorService extends RufletService {
   /// Streams positions while Ruby handles `on_position_change`, with one
   /// subscription at most, restarted when the `configuration` changes or
   /// on the first patch after the stream failed. Each patch retries a stream
-  /// that keeps failing, but Ruby hears each error once (see
-  /// [_reportedErrors]).
+  /// that keeps failing, but a retry does not resend an error an earlier
+  /// attempt sent (see [_reportedErrors]).
   ///
   /// A Geolocator used only for one-off queries starts no location updates.
   void _updatePositionStream() {
@@ -70,12 +73,16 @@ class GeolocatorService extends RufletService {
     // next configuration with a copy.
     _streamConfiguration = _copy(configuration);
     _streamFailed = false;
+    // What earlier attempts of this failure already sent; this stream's own
+    // errors are sent as they come.
+    final heardBefore = Set.of(_reportedErrors);
     _onPositionChangedSubscription = Geolocator.getPositionStream(
       locationSettings: parseLocationSettings(configuration),
     ).listen(
       (Position? position) {
         if (position != null) {
           _reportedErrors.clear();
+          heardBefore.clear();
           control.updateProperties({"position": position.toMap()});
           control
               .triggerEvent("position_change", {"position": position.toMap()});
@@ -84,9 +91,9 @@ class GeolocatorService extends RufletService {
       onError: (Object error, StackTrace stackTrace) {
         _streamFailed = true;
         final message = error.toString();
-        if (_reportedErrors.add(message)) {
-          control.triggerEvent("error", message);
-        }
+        if (heardBefore.contains(message)) return;
+        if (control.hasEventHandler("error")) _reportedErrors.add(message);
+        control.triggerEvent("error", message);
       },
       onDone: () => _streamFailed = true,
     );
