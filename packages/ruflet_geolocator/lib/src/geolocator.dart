@@ -23,6 +23,14 @@ class GeolocatorService extends RufletService {
   /// and a restart that fails again is retried on the patch after.
   bool _streamFailed = false;
 
+  /// The stream errors Ruby already heard about since the stream last
+  /// delivered a position, or since its subscription or configuration
+  /// changed. A retry that fails again the same way sends no second
+  /// `on_error`: an `on_error` handler that patches this Geolocator would
+  /// otherwise restart the failing stream, hear the same error and patch
+  /// again, in a loop for as long as the failure lasts.
+  final Set<String> _reportedErrors = {};
+
   @override
   void init() {
     super.init();
@@ -39,19 +47,21 @@ class GeolocatorService extends RufletService {
 
   /// Streams positions while Ruby handles `on_position_change`, with one
   /// subscription at most, restarted when the `configuration` changes or
-  /// on the first patch after the stream failed.
+  /// on the first patch after the stream failed. Each patch retries a stream
+  /// that keeps failing, but Ruby hears each error once (see
+  /// [_reportedErrors]).
   ///
   /// A Geolocator used only for one-off queries starts no location updates.
   void _updatePositionStream() {
     final subscribed = control.getBool("on_position_change") == true;
     final configuration = control.get("configuration");
-    if (subscribed &&
+    final unchanged = subscribed &&
         _onPositionChangedSubscription != null &&
-        !_streamFailed &&
         const DeepCollectionEquality()
-            .equals(configuration, _streamConfiguration)) {
-      return;
-    }
+            .equals(configuration, _streamConfiguration);
+    if (unchanged && !_streamFailed) return;
+    // Only a retry of the same failed stream keeps the errors already sent.
+    if (!unchanged) _reportedErrors.clear();
     _onPositionChangedSubscription?.cancel();
     _onPositionChangedSubscription = null;
     if (!subscribed) return;
@@ -65,6 +75,7 @@ class GeolocatorService extends RufletService {
     ).listen(
       (Position? position) {
         if (position != null) {
+          _reportedErrors.clear();
           control.updateProperties({"position": position.toMap()});
           control
               .triggerEvent("position_change", {"position": position.toMap()});
@@ -72,7 +83,10 @@ class GeolocatorService extends RufletService {
       },
       onError: (Object error, StackTrace stackTrace) {
         _streamFailed = true;
-        control.triggerEvent("error", error.toString());
+        final message = error.toString();
+        if (_reportedErrors.add(message)) {
+          control.triggerEvent("error", message);
+        }
       },
       onDone: () => _streamFailed = true,
     );
