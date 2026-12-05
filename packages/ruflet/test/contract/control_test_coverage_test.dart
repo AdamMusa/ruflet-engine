@@ -163,16 +163,15 @@ const familyDifferences = {
 };
 
 /// Types without a declared test yet (the state when this check landed).
-/// The check fails for any uncovered type not listed here and reports the
-/// entries a test now covers; drop those so the list only shrinks.
+/// The check fails for any uncovered type not listed here, and for any entry
+/// a test now covers: the PR that adds the test drops the entry, so the list
+/// only shrinks.
 const knownGaps = <String>{
   'Accelerometer',
   'ActionSheet',
   'ActionSheetAction',
   'AnimatedSwitcher',
   'Arc',
-  'Audio',
-  'AudioRecorder',
   'AutoComplete',
   'AutoCompleteSuggestion',
   'Badge',
@@ -185,31 +184,20 @@ const knownGaps = <String>{
   'Card',
   'Circle',
   'CircleAvatar',
-  'CircleLayer',
-  'CircleMarker',
   'Color',
   'Connectivity',
-  'DataColumn2',
-  'DataRow2',
-  'DataTable2',
   'Divider',
   'ExpansionTile',
   'Fill',
-  'Geolocator',
   'GestureDetector',
   'Gyroscope',
   'HapticFeedback',
   'Hero',
   'Icon',
-  'ImageSourceAttribution',
   'InteractiveViewer',
   'Line',
-  'LocalAuthentication',
   'Magnetometer',
-  'Map',
   'Markdown',
-  'Marker',
-  'MarkerLayer',
   'MenuBar',
   'MergeSemantics',
   'NativeAd',
@@ -226,29 +214,22 @@ const knownGaps = <String>{
   'Picker',
   'Placeholder',
   'Points',
-  'PolygonLayer',
-  'PolygonMarker',
-  'PolylineLayer',
-  'PolylineMarker',
   'ProgressBar',
   'QrcodeScanner',
   'RangeSlider',
   'Rect',
-  'RichAttribution',
   'Rive',
   'RotatedBox',
   'RufletApp',
   'RufletSpinKit',
   'SafeArea',
   'ScreenBrightness',
-  'SecureStorage',
   'SemanticsService',
   'ShaderMask',
   'Shadow',
   'ShakeDetector',
   'SharedPreferences',
   'Shimmer',
-  'SimpleAttribution',
   'SnackBar',
   'SnackBarAction',
   'SpinKitChasingDots',
@@ -283,8 +264,6 @@ const knownGaps = <String>{
   'SpinKitWaveSpinner',
   'StoragePaths',
   'Tester',
-  'TextSourceAttribution',
-  'TileLayer',
   'TimePicker',
   'TransparentPointer',
   'UserAccelerometer',
@@ -612,6 +591,9 @@ void main() {
 
     expect(unknownGaps, isEmpty,
         reason: 'knownGaps entries that are not registered or child types');
+    expect(nowCovered, isEmpty,
+        reason: 'A declared test covers these: drop them from knownGaps: '
+            '${nowCovered.join(' ')}');
     expect(missing, isEmpty,
         reason: 'Add a test that builds each of these from a protocol map, '
             'asserts its attributes and events on both designs, and declares '
