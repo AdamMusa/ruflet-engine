@@ -22,6 +22,58 @@ IOSOptions? parseIosOptions(dynamic value, [IOSOptions? defaultValue]) {
   );
 }
 
+/// Keychain options Ruby can set that have no effect on iOS or macOS
+/// (ruflet-engine#121).
+///
+/// flutter_secure_storage 10.0.0 sends `isInvisible`, `isNegative` and
+/// `shouldReturnPersistentReference`, but flutter_secure_storage_darwin
+/// 0.2.x, which it resolves, reads `isHidden`, `isPlaceholder` and
+/// `persistentReference`, and does not read `resultLimit`, `creationDate`
+/// or `lastModifiedDate` at all. Sending darwin's names instead would
+/// change the keychain queries of apps that set these today (an item
+/// written without `kSecAttrIsInvisible` no longer matches a query that
+/// has it, and `kSecReturnPersistentRef` cannot be combined with the data a
+/// read returns), so they are reported as having no effect.
+const appleKeychainOptionsWithoutEffect = <String>[
+  'is_invisible',
+  'is_negative',
+  'is_persistent',
+  'result_limit',
+  'creation_date',
+  'last_modified_date',
+];
+
+/// On macOS, also `uses_data_protection_keychain`: 10.0.0 sends
+/// `usesDataProtectionKeychain` and darwin 0.2.x reads
+/// `useDataProtectionKeyChain`, so the data protection keychain is always
+/// used.
+const macOsKeychainOptionsWithoutEffect = <String>[
+  ...appleKeychainOptionsWithoutEffect,
+  'uses_data_protection_keychain',
+];
+
+/// The options in a Ruby `ios_options`/`macos_options` (or per-call
+/// `ios`/`macos`) map that ask for something the platform will not do, in
+/// the order listed above: a flag set to true (false for
+/// `uses_data_protection_keychain`, whose true is what happens anyway), or
+/// a limit or date given at all.
+List<String> keychainOptionsWithoutEffect(dynamic value,
+    {required bool macOS}) {
+  if (value is! Map) return const [];
+  bool asks(String key) => switch (key) {
+        'is_invisible' || 'is_negative' || 'is_persistent' =>
+          parseBool(value[key], false)!,
+        'uses_data_protection_keychain' => !parseBool(value[key], true)!,
+        _ => value[key] != null,
+      };
+  return [
+    for (final key in macOS
+        ? macOsKeychainOptionsWithoutEffect
+        : appleKeychainOptionsWithoutEffect)
+      if (asks(key)) key
+  ];
+}
+
 MacOsOptions? parseMacOptions(dynamic value, [MacOsOptions? defaultValue]) {
   if (value == null) return defaultValue;
   return MacOsOptions(
